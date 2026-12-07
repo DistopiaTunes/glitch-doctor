@@ -16,7 +16,7 @@ from glitch_core.generator.schemas import GenerationInfo, GeneratorParams
 from glitch_core.io import load_rgb
 
 # Mude sempre que uma operação mudar de comportamento para a mesma seed.
-GENERATOR_VERSION = "0.1.0"
+GENERATOR_VERSION = "0.2.0"
 
 
 def process_category(params: GeneratorParams) -> str:

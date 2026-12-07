@@ -22,11 +22,12 @@ from glitch_core import ANALYSIS_VERSION
 from glitch_core.experiments.spec import ROOT, Config, ExperimentSpec, Variable, build_configs
 from glitch_core.generator import GENERATOR_VERSION
 from glitch_core.io import sha256_file
-from glitch_core.metrics import CATALOG
+from glitch_core.metrics import CATALOG, VISIBILITY
 
 # Custo medido por teste a 512 px num Core 7 240H (gerar + analisar + salvar), em segundos.
-SECONDS_PER_RUN_512 = 0.6
+SECONDS_PER_RUN_512 = 0.85
 PARALLEL_EFFICIENCY = 0.75
+LOST_FLAT = 0.85  # fração da imagem numa única cor chapada a partir da qual ela é considerada perdida
 
 
 def experiments_dir() -> Path:
@@ -125,7 +126,7 @@ def execute(task: dict) -> dict:
     from glitch_core.generator import generate
     from glitch_core.generator.schemas import GeneratorParams
     from glitch_core.io import load_rgb
-    from glitch_core.metrics import extract
+    from glitch_core.metrics import extract, visible_change
 
     t0 = time.perf_counter()
     key = (task["image"], task["max_side"])
@@ -138,6 +139,10 @@ def execute(task: dict) -> dict:
     )
     img, info = generate(src, params)
     metrics = extract(analyze_image(img).model_dump())
+    metrics.update(visible_change(src, img, work_side=512))
+    # Imagem perdida: o decodificador preencheu quase tudo com uma única cor chapada (ex.: cinza).
+    flat = img.reshape(-1, 3)
+    lost = int(float((np.abs(flat - np.median(flat, axis=0)).max(axis=1) < 0.04).mean()) >= LOST_FLAT)
 
     if task["out_image"]:
         p = Path(task["out_image"])
@@ -150,7 +155,8 @@ def execute(task: dict) -> dict:
         "imagem": task["image_name"], "seed": task["seed"],
         **{f"v:{k}": v for k, v in task["valores"].items()},
         **metrics,
-        "notas": "; ".join(info.notes),
+        "perdida": lost,
+        "notas": "; ".join(info.notes + (["imagem perdida (praticamente uniforme)"] if lost else [])),
         "segundos": round(time.perf_counter() - t0, 3),
     }
 
@@ -162,7 +168,7 @@ def execute(task: dict) -> dict:
 def _fieldnames(plan: Plan) -> list[str]:
     return (["run_id", "config_id", "variavel", "imagem", "seed"]
             + [f"v:{v.key}" for v in plan.variables]
-            + [m.key for m in CATALOG] + ["notas", "segundos"])
+            + [m.key for m in VISIBILITY] + [m.key for m in CATALOG] + ["perdida", "notas", "segundos"])
 
 
 def done_run_ids(results: Path) -> set[str]:

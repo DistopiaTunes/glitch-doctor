@@ -1,0 +1,26 @@
+# Databend JPEG: cada parâmetro muda sozinho, a partir de um erro leve (3 bytes corrompidos).
+#
+#   cd backend
+#   python -m uv run glitch experiment run ../docs/experimentos/01-jpeg.yaml --dry-run
+#
+# Calibração (13 pinturas, 512 px): 1 byte já muda ~10% da imagem, 10 bytes ~80%, e acima de
+# 30 bytes quase tudo está alterado. Por isso os valores se concentram entre 0 e 20.
+nome: jpeg-um-por-vez
+descricao: Erro real de JPEG. Bytes corrompidos, qualidade, tipo de corrupção, arquivo cortado e formato.
+pergunta: Que aspectos do arquivo JPEG mudam a organização visual do erro?
+imagens: data/referencia/compositions
+max_side: 512
+seeds: 5            # a posição dos bytes corrompidos é sorteada: mais seeds = curvas mais confiáveis
+base:
+  - {op: databend, corruptions: 3}
+modo: um_por_vez
+variar:
+  databend.corruptions: [0, 1, 2, 3, 5, 10, 20]
+  databend.quality: [10, 30, 60, 90]
+  databend.mode: [replace, insert, delete]
+  databend.target: [scan, tables]
+  databend.truncate: [0, 0.25, 0.5, 0.75]
+  databend.progressive: [false, true]
+  databend.subsampling: ["4:2:0", "4:4:4"]
+salvar_imagens: jpeg
+destaque: [vertex_index]

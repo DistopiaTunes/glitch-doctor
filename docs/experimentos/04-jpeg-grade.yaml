@@ -1,0 +1,16 @@
+# Grade: todas as combinações de bytes corrompidos × qualidade JPEG.
+# Mostra se a qualidade muda o efeito da corrupção (interação entre os dois).
+nome: jpeg-grade
+descricao: Databend JPEG, bytes corrompidos × qualidade.
+pergunta: A qualidade de compressão muda o tipo de estrago que a mesma corrupção produz?
+imagens: data/referencia/compositions
+max_side: 512
+seeds: 4
+base:
+  - databend
+modo: grade
+variar:
+  databend.corruptions: [1, 2, 3, 5, 10, 20]
+  databend.quality: [10, 30, 50, 70, 90]
+salvar_imagens: jpeg
+destaque: [vertex_index, blockiness_8]

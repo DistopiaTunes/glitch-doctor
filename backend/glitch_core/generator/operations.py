@@ -7,6 +7,8 @@ um novo array do mesmo shape. Nenhuma operação altera a entrada.
 from __future__ import annotations
 
 import io
+import zlib
+from collections.abc import Callable
 
 import numpy as np
 from PIL import Image, ImageFile
@@ -127,42 +129,156 @@ def _jpeg_scan_start(data: bytes) -> int:
     return i + 2 + seg_len
 
 
-def databend(img: np.ndarray, p: S.Databend, rng: np.random.Generator, notes: list[str]) -> np.ndarray:
-    h, w = img.shape[:2]
-    buf = io.BytesIO()
-    Image.fromarray((np.clip(img, 0, 1) * 255).round().astype(np.uint8)).save(buf, "JPEG", quality=p.quality)
-    clean = buf.getvalue()
-    start = _jpeg_scan_start(clean)  # preserva os cabeçalhos; os 2 últimos bytes (EOI) também
-    last_error: Exception | None = None
+def _decode_with_retries(
+    make_corrupt: Callable[[], bytes], size: tuple[int, int], fallback: np.ndarray, name: str, notes: list[str]
+) -> np.ndarray:
+    """Corrompe e decodifica com o decodificador real (Pillow). Se ele recusar o arquivo, tenta de novo.
 
+    Arquivos truncados são aceitos (a parte que falta fica cinza, como em qualquer visualizador).
+    """
+    last_error: Exception | None = None
     previous = ImageFile.LOAD_TRUNCATED_IMAGES
     ImageFile.LOAD_TRUNCATED_IMAGES = True
     try:
         for attempt in range(1, 11):
-            data = bytearray(clean)
-            for _ in range(p.corruptions):
-                pos = int(rng.integers(start, max(start + 1, len(data) - 2)))
-                if p.mode == "replace":
-                    data[pos] = int(rng.integers(0, 255))  # nunca 0xFF: evita criar marcadores
-                elif p.mode == "insert":
-                    data.insert(pos, int(rng.integers(0, 255)))
-                elif len(data) - 2 > start + 1:
-                    del data[pos]
+            data = make_corrupt()
             try:
-                with Image.open(io.BytesIO(bytes(data))) as im:
+                with Image.open(io.BytesIO(data)) as im:
                     im.load()
                     out = im.convert("RGB")
-                if out.size != (w, h):
-                    out = out.resize((w, h))
+                if out.size != size:
+                    out = out.resize(size)
                 if attempt > 1:
-                    notes.append(f"databend: decodificado na tentativa {attempt}")
+                    notes.append(f"{name}: decodificado na tentativa {attempt}")
                 return np.asarray(out, dtype=np.float32) / 255.0
             except Exception as exc:  # o decodificador pode recusar o arquivo corrompido
                 last_error = exc
-        notes.append(f"databend: 10 tentativas falharam ({last_error}); imagem mantida")
-        return img.copy()
+        notes.append(f"{name}: 10 tentativas falharam ({last_error}); imagem mantida")
+        return fallback.copy()
     finally:
         ImageFile.LOAD_TRUNCATED_IMAGES = previous
+
+
+def _corrupt_bytes(data: bytearray, lo: int, hi: int, n: int, mode: str, rng: np.random.Generator) -> None:
+    """Corrompe n bytes em data[lo:hi] (hi exclusivo), no lugar."""
+    for _ in range(n):
+        pos = int(rng.integers(lo, max(lo + 1, hi)))
+        if mode == "replace":
+            data[pos] = int(rng.integers(0, 255))  # nunca 0xFF: evita criar marcadores JPEG
+        elif mode == "insert":
+            data.insert(pos, int(rng.integers(0, 255)))
+            hi += 1
+        elif hi > lo + 1:
+            del data[pos]
+            hi -= 1
+
+
+def _jpeg_dqt_positions(data: bytes) -> list[int]:
+    """Posições dos valores das tabelas de quantização (segmentos FF DB) antes do início da imagem."""
+    pos, i, sos = [], 2, data.find(SOS_MARKER)
+    while 0 <= i < (sos if sos > 0 else len(data)) - 4:
+        if data[i] != 0xFF:
+            break
+        marker, seg = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
+        if marker == 0xDB:
+            j, end = i + 4, i + 2 + seg
+            while j < end:
+                precision = data[j] >> 4
+                n = 128 if precision else 64
+                pos.extend(range(j + 1, min(j + 1 + n, end)))
+                j += 1 + n
+        i += 2 + seg
+    return pos
+
+
+def databend(img: np.ndarray, p: S.Databend, rng: np.random.Generator, notes: list[str]) -> np.ndarray:
+    h, w = img.shape[:2]
+    buf = io.BytesIO()
+    kw = {"quality": p.quality}
+    if p.progressive:
+        kw["progressive"] = True
+    if p.subsampling == "4:4:4":
+        kw["subsampling"] = 0
+    Image.fromarray((np.clip(img, 0, 1) * 255).round().astype(np.uint8)).save(buf, "JPEG", **kw)
+    clean = buf.getvalue()
+    start = _jpeg_scan_start(clean)  # preserva os cabeçalhos; os 2 últimos bytes (EOI) também
+    tables = _jpeg_dqt_positions(clean) if p.target == "tables" else []
+
+    def corrupt() -> bytes:
+        data = bytearray(clean)
+        if p.target == "tables" and tables:
+            # Tabelas têm tamanho fixo: só substituição faz sentido (valor 0 é inválido no padrão).
+            for _ in range(p.corruptions):
+                data[tables[int(rng.integers(0, len(tables)))]] = int(rng.integers(1, 256))
+        else:
+            _corrupt_bytes(data, start, len(data) - 2, p.corruptions, p.mode, rng)
+        if p.truncate > 0:
+            data = data[: start + int((len(data) - start) * (1 - p.truncate))]
+        return bytes(data)
+
+    return _decode_with_retries(corrupt, (w, h), img, "databend", notes)
+
+
+def _png_filter(x: np.ndarray, kind: str) -> np.ndarray:
+    """Filtros PNG (RFC 2083, seção 6) aplicados linha a linha a x (H, W*3) uint8, 3 bytes por pixel."""
+    x = x.astype(np.int16)
+    a = np.zeros_like(x); a[:, 3:] = x[:, :-3]          # esquerda
+    b = np.zeros_like(x); b[1:] = x[:-1]                # acima
+    c = np.zeros_like(x); c[1:, 3:] = x[:-1, :-3]       # acima-esquerda
+    if kind == "none":
+        f = x
+    elif kind == "sub":
+        f = x - a
+    elif kind == "up":
+        f = x - b
+    elif kind == "average":
+        f = x - (a + b) // 2
+    else:  # paeth
+        pp = a + b - c
+        pa, pb, pc = np.abs(pp - a), np.abs(pp - b), np.abs(pp - c)
+        pred = np.where((pa <= pb) & (pa <= pc), a, np.where(pb <= pc, b, c))
+        f = x - pred
+    return (f & 0xFF).astype(np.uint8)
+
+
+PNG_FILTER_CODE = {"none": 0, "sub": 1, "up": 2, "average": 3, "paeth": 4}
+PNG_SIGNATURE = bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+SOS_MARKER = bytes([0xFF, 0xDA])
+
+
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    return len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+
+
+def png_bend(img: np.ndarray, p: S.PngBend, rng: np.random.Generator, notes: list[str]) -> np.ndarray:
+    h, w = img.shape[:2]
+    u8 = (np.clip(img, 0, 1) * 255).round().astype(np.uint8).reshape(h, w * 3)
+    rows = np.concatenate([np.full((h, 1), PNG_FILTER_CODE[p.filter], np.uint8), _png_filter(u8, p.filter)], axis=1)
+    clean = rows.tobytes()
+    ihdr = _png_chunk(b"IHDR", w.to_bytes(4, "big") + h.to_bytes(4, "big") + bytes([8, 2, 0, 0, 0]))
+
+    def corrupt() -> bytes:
+        data = bytearray(clean)
+        _corrupt_bytes(data, 0, len(data), p.corruptions, p.mode, rng)
+        return PNG_SIGNATURE + ihdr + _png_chunk(b"IDAT", zlib.compress(bytes(data), 6)) + _png_chunk(b"IEND", b"")
+
+    return _decode_with_retries(corrupt, (w, h), img, "png_bend", notes)
+
+
+def raw_misread(img: np.ndarray, p: S.RawMisread, rng: np.random.Generator, notes: list[str]) -> np.ndarray:
+    """Os bytes RGB são lidos como se cada linha tivesse (largura + erro) pixels, a partir de um deslocamento.
+
+    É o que um leitor faz quando o cabeçalho informa a geometria errada. Bytes além do fim do arquivo = preto.
+    """
+    h, w = img.shape[:2]
+    flat = (np.clip(img, 0, 1) * 255).round().astype(np.uint8).ravel()
+    stride = (w + p.width_error) * 3
+    idx = (p.byte_offset + np.arange(h)[:, None, None] * stride
+           + np.arange(w)[None, :, None] * 3 + np.arange(3)[None, None, :])
+    out = np.zeros((h, w, 3), np.uint8)
+    ok = (idx >= 0) & (idx < flat.size)
+    out[ok] = flat[idx[ok]]
+    return out.astype(np.float32) / 255.0
 
 
 OPERATIONS = {
@@ -173,4 +289,6 @@ OPERATIONS = {
     "quantize": quantize,
     "noise": noise,
     "databend": databend,
+    "png_bend": png_bend,
+    "raw_misread": raw_misread,
 }

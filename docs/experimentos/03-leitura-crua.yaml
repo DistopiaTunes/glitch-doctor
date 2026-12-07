@@ -1,0 +1,16 @@
+# Leitura crua errada: os bytes da imagem lidos com a largura de linha ou o alinhamento errados.
+# Não há sorteio (o resultado é determinado pelos parâmetros), então 1 seed basta.
+nome: leitura-crua
+descricao: Imagem lida com geometria errada. Erro na largura da linha e bytes deslocados.
+pergunta: Como o erro de geometria reorganiza a composição (inclinação, faixas, troca de canais)?
+imagens: data/referencia/compositions
+max_side: 512
+seeds: 1
+base:
+  - {op: raw_misread, width_error: 3}
+modo: um_por_vez
+variar:
+  raw_misread.width_error: [-16, -3, -1, 0, 1, 3, 16, 64]
+  raw_misread.byte_offset: [0, 1, 2]
+salvar_imagens: jpeg
+destaque: [band_orientation, edge_orientation, vertex_index]

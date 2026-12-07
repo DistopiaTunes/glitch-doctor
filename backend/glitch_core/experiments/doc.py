@@ -56,6 +56,7 @@ def write_parametros(out_dir: Path) -> Path:
         f"| Configurações | {len(configs)} (incluindo `base`) |",
         f"| Testes | {n_runs} (configurações × imagens × seeds + 1 original por imagem) |",
         f"| Imagens salvas | {SALVAR[spec['salvar_imagens']]} |",
+        "| Regra de método | só erro real (decodificador lendo bytes corrompidos); nenhuma cor é escolhida pelo gerador |",
         f"| Versões | gerador {exp['generator_version']} · análise {exp['analysis_version']} |",
         f"| Impressão digital da especificação | `{exp['fingerprint']}` |",
     ]
@@ -118,7 +119,9 @@ def write_parametros(out_dir: Path) -> Path:
           "## Arquivos", "",
           "- `resultados.csv`: uma linha por teste; colunas `v:<chave>` = valores das variáveis, "
           "depois uma coluna por métrica",
-          "- `relatorio.html`: gráficos de sensibilidade e folhas de contato",
+          "- `relatorio.html`: visibilidade, sensibilidade, gráficos, folhas de contato e glossário das medidas",
+          "- colunas `visible_change` e `delta_e`: quanto o teste difere da obra original; `perdida` = 1 quando o "
+          "decodificador preencheu 85% ou mais da imagem com uma única cor chapada",
           "- `imagens/<config>/<arquivo>_s<seed>.jpg`: imagens geradas; `imagens/original/` = as obras sem glitch",
           ""]
 

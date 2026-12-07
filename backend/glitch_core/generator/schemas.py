@@ -88,15 +88,42 @@ class Databend(BaseModel):
     model_config = {"title": "Databend (JPEG real)", "json_schema_extra": {CATEGORY: "operacional"}}
     op: Literal["databend"] = "databend"
     quality: int = Field(60, ge=5, le=95, title="Qualidade JPEG")
-    corruptions: int = Field(10, ge=1, le=300, title="Bytes corrompidos")
+    corruptions: int = Field(10, ge=0, le=300, title="Bytes corrompidos")
     mode: Literal["replace", "insert", "delete"] = Field("replace", title="Modo")
+    target: Literal["scan", "tables"] = Field(
+        "scan", title="Onde corromper", description="scan = dados da imagem; tables = tabelas de quantização (DQT)"
+    )
+    truncate: float = Field(0.0, ge=0, le=0.95, title="Arquivo cortado (fração final perdida)")
+    progressive: bool = Field(False, title="JPEG progressivo")
+    subsampling: Literal["4:2:0", "4:4:4"] = Field("4:2:0", title="Subamostragem de cor")
+
+
+class PngBend(BaseModel):
+    """Corrompe os dados filtrados de um PNG real; o decodificador propaga o erro pelo filtro."""
+
+    model_config = {"title": "Databend (PNG real)", "json_schema_extra": {CATEGORY: "operacional"}}
+    op: Literal["png_bend"] = "png_bend"
+    corruptions: int = Field(20, ge=0, le=5000, title="Bytes corrompidos")
+    mode: Literal["replace", "insert", "delete"] = Field("replace", title="Modo")
+    filter: Literal["none", "sub", "up", "average", "paeth"] = Field(
+        "paeth", title="Filtro PNG", description="Define como o erro se espalha: sub = na linha, up/paeth = para baixo"
+    )
+
+
+class RawMisread(BaseModel):
+    """Lê os bytes crus da imagem com a geometria errada (largura de linha ou alinhamento de bytes)."""
+
+    model_config = {"title": "Leitura crua errada", "json_schema_extra": {CATEGORY: "operacional"}}
+    op: Literal["raw_misread"] = "raw_misread"
+    width_error: int = Field(3, ge=-64, le=64, title="Erro na largura da linha (px)")
+    byte_offset: int = Field(0, ge=0, le=2, title="Bytes deslocados no início")
 
 
 Operation = Annotated[
-    Union[ChannelShift, Scanlines, BlockShift, PixelSort, Quantize, Noise, Databend],
+    Union[ChannelShift, Scanlines, BlockShift, PixelSort, Quantize, Noise, Databend, PngBend, RawMisread],
     Field(discriminator="op"),
 ]
-OPERATION_TYPES = [ChannelShift, Scanlines, BlockShift, PixelSort, Quantize, Noise, Databend]
+OPERATION_TYPES = [ChannelShift, Scanlines, BlockShift, PixelSort, Quantize, Noise, Databend, PngBend, RawMisread]
 
 
 class GeneratorParams(BaseModel):

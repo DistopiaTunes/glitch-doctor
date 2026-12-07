@@ -1,0 +1,18 @@
+# Databend PNG: o erro se espalha conforme o filtro do PNG.
+# Calibração: com os filtros sub/up/none, menos de 20 bytes ficam praticamente invisíveis;
+# com paeth (o padrão) 5 bytes já mudam ~45% da imagem.
+nome: png-um-por-vez
+descricao: Erro real de PNG. Bytes corrompidos, filtro de compressão e tipo de corrupção.
+pergunta: O filtro do PNG determina a direção em que o erro se espalha?
+imagens: data/referencia/compositions
+max_side: 512
+seeds: 5
+base:
+  - {op: png_bend, corruptions: 20}
+modo: um_por_vez
+variar:
+  png_bend.corruptions: [0, 2, 5, 10, 20, 50, 100]
+  png_bend.filter: [none, sub, up, average, paeth]
+  png_bend.mode: [replace, insert, delete]
+salvar_imagens: jpeg
+destaque: [band_orientation, vertex_index]

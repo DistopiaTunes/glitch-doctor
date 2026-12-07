@@ -89,3 +89,48 @@ def test_q4_smoke_block_fragmentation_increases_metric(src):
         img, _ = generate(src, with_param(base, 0, "amount", amount))
         vals.append(analyze_image(img, params=fast).spatial.components_per_10k)
     assert vals[0] < vals[1] < vals[2]
+
+
+# --- operações de erro real (fase de experimentos) -------------------------------------------------
+
+def _img(seed=0):
+    from glitch_core.samples import synthetic_glitch
+    return synthetic_glitch(seed=seed)[:128, :128].astype("float32")
+
+
+def test_png_bend_real_e_reprodutivel():
+    from glitch_core.generator import generate
+    from glitch_core.generator.schemas import GeneratorParams
+    src = _img()
+    p0 = GeneratorParams.model_validate({"seed": 1, "operations": [{"op": "png_bend", "corruptions": 0}]})
+    out0, _ = generate(src, p0)
+    assert abs(out0 - np.round(src * 255) / 255).max() < 1e-6  # sem corrupção = PNG sem perdas
+    for filt in ("none", "sub", "up", "average", "paeth"):
+        p = GeneratorParams.model_validate({"seed": 3, "operations": [{"op": "png_bend", "corruptions": 30, "filter": filt}]})
+        a, info = generate(src, p)
+        b, _ = generate(src, p)
+        assert np.array_equal(a, b) and a.shape == src.shape
+        assert not np.array_equal(a, out0), filt
+
+
+def test_raw_misread():
+    from glitch_core.generator import generate
+    from glitch_core.generator.schemas import GeneratorParams
+    src = _img()
+    ident, _ = generate(src, GeneratorParams.model_validate({"operations": [{"op": "raw_misread", "width_error": 0}]}))
+    assert abs(ident - np.round(src * 255) / 255).max() < 1e-6
+    off, _ = generate(src, GeneratorParams.model_validate({"operations": [{"op": "raw_misread", "width_error": 0, "byte_offset": 1}]}))
+    q = np.round(src * 255) / 255
+    assert np.allclose(off[0, 0, 0], q[0, 0, 1]) and np.allclose(off[0, 0, 1], q[0, 0, 2])  # R lê o byte do G
+    shear, _ = generate(src, GeneratorParams.model_validate({"operations": [{"op": "raw_misread", "width_error": 2}]}))
+    assert np.allclose(shear[1, 0], q[1, 2])  # linha 1 começa 2 px adiante
+
+
+def test_databend_novos_campos():
+    from glitch_core.generator import generate
+    from glitch_core.generator.schemas import GeneratorParams
+    src = _img()
+    for extra in ({"target": "tables"}, {"truncate": 0.5, "corruptions": 0}, {"progressive": True}, {"subsampling": "4:4:4"}):
+        p = GeneratorParams.model_validate({"seed": 2, "operations": [{"op": "databend", **extra}]})
+        a, info = generate(src, p)
+        assert a.shape == src.shape and not any("falharam" in n for n in info.notes), extra

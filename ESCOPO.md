@@ -173,6 +173,7 @@ Cada imagem gera um vetor de features versionado (`analysis_version`) e salvo no
 | Operação | Categoria de processo |
 |----------|----------------------|
 | **Databend real** (corromper bytes de JPEG/PNG/BMP) | Operacional (falha real do decodificador) |
+| **Leitura crua com geometria errada** (largura de linha, alinhamento de bytes) | Operacional |
 | Pixel sorting (por luminância, matiz, intervalo) | Manipulado |
 | Deslocamento de canais RGB | Manipulado |
 | Deslocamento de blocos / macroblocos | Manipulado |
@@ -189,6 +190,13 @@ o lote e recebe os gráficos de parâmetro × métrica (ex.: fragmentação × e
 pipeline, as variáveis e o desenho (um por vez, grade ou aleatório). Cada experimento vira um
 acervo próprio em `data/experiments/<nome>/` (imagens, `PARAMETROS.md`, `resultados.csv`,
 `relatorio.html`) e **não** entra no banco da aplicação web.
+
+**Regra de método (decidida em 2026-12-07): experimentos usam só erro real.** Operações
+simuladas ou estéticas ficam de fora, porque algumas injetam a própria hipótese: a fragmentação
+pintava blocos com as 8 cores do cubo RGB, e a quantização projeta as cores nesses vértices.
+Elas continuam na interface web, para criação. Cada teste também mede a mudança visível em
+relação à obra (ΔE CIELAB após desfoque de 2 px) e sinaliza as imagens perdidas (o decodificador
+devolve um campo uniforme).
 
 ---
 

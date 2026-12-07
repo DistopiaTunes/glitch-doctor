@@ -8,6 +8,8 @@ export interface Metric {
   label: string
   group: string
   description: string
+  explain: string // o que mede, em linguagem simples (glossário)
+  read: string // como ler os valores
 }
 
 export interface JsonSchemaProp {

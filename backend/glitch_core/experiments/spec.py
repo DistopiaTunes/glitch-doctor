@@ -2,11 +2,11 @@
 
 Exemplo mínimo:
 
-    nome: fragmentacao
+    nome: databend-bytes
     imagens: data/referencia/compositions
-    base: [block_shift]
+    base: [databend]
     variar:
-      block_shift.amount: [0, 0.25, 0.5, 0.75, 1]
+      databend.corruptions: [0, 1, 3, 10, 30]
 """
 
 from __future__ import annotations
@@ -21,11 +21,18 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
-from glitch_core.generator.schemas import OPERATION_TYPES, GeneratorParams
+from glitch_core.generator.schemas import CATEGORY, OPERATION_TYPES, GeneratorParams
 from glitch_core.io import find_images
 
 ROOT = Path(__file__).resolve().parents[3]
 OP_TYPES = {t.model_fields["op"].default: t for t in OPERATION_TYPES}
+
+# Regra do projeto: experimentos usam só ERRO REAL (um decodificador lendo bytes corrompidos).
+# Simulações de artefato e intervenções estéticas (ex.: pintar blocos ou quantizar para as cores do
+# cubo RGB) injetariam a própria hipótese nas imagens testadas. Elas seguem disponíveis na interface web.
+REAL_ERROR_OPS = sorted(
+    op for op, t in OP_TYPES.items() if (t.model_config.get("json_schema_extra") or {}).get(CATEGORY) == "operacional"
+)
 
 
 class Intervalo(BaseModel):
@@ -90,7 +97,12 @@ def resolve_base(spec: ExperimentSpec) -> list[dict[str, Any]]:
     for item in spec.base:
         d = {"op": item} if isinstance(item, str) else dict(item)
         if d.get("op") not in OP_TYPES:
-            raise ValueError(f"Operação desconhecida: {d.get('op')!r}. Opções: {sorted(OP_TYPES)}")
+            raise ValueError(f"Operação desconhecida: {d.get('op')!r}. Opções: {REAL_ERROR_OPS}")
+        if d["op"] not in REAL_ERROR_OPS:
+            raise ValueError(
+                f"A operação {d['op']!r} não é um erro real (é simulação ou intervenção estética). "
+                f"Experimentos aceitam só: {REAL_ERROR_OPS}."
+            )
         ops.append(OP_TYPES[d["op"]].model_validate(d).model_dump())
     return ops
 

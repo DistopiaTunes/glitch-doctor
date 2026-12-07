@@ -10,9 +10,11 @@ Investigação computacional da linguagem visual do glitch: análise + gerador.
   - Espacial: ocupação, orientação de faixas, fragmentação
   - Estrutural: bordas, grade de blocos, repetição, desalinhamento de canais
   - Estatística/frequência: entropias e FFT
-- **Gerador canônico** (`generator_version` 0.1.0), reprodutível por seed, com 7 operações:
-  databend JPEG real, pixel sorting, deslocamento de canais, interferência em faixas,
-  fragmentação em blocos, quantização e ruído
+- **Gerador canônico** (`generator_version` 0.2.0), reprodutível por seed, com 9 operações:
+  - erro real: databend JPEG (dados, tabelas, corte, progressivo, subamostragem), databend PNG
+    (por filtro) e leitura crua com geometria errada
+  - simulação/intervenção (só para criação): pixel sorting, deslocamento de canais, interferência
+    em faixas, fragmentação em blocos, quantização e ruído
 - **Interface web**:
   - Coleções e envio com proveniência
   - Ficha da imagem com cubo RGB 3D
@@ -20,7 +22,8 @@ Investigação computacional da linguagem visual do glitch: análise + gerador.
   - Varredura de parâmetros com gráficos por métrica
 - **Experimentos automáticos em lote** (`glitch experiment`): especificação YAML → acervo com
   imagens, `PARAMETROS.md`, `resultados.csv` e `relatorio.html`. Paralelo, prioridade baixa,
-  retomável. Ver [MANUAL.md](MANUAL.md#6-experimentos-automáticos-sem-ajustar-à-mão) e
+  retomável. **Só aceita operações de erro real**; mede a visibilidade de cada parâmetro e traz
+  um glossário das medidas. Ver [MANUAL.md](MANUAL.md#6-experimentos-automáticos-sem-ajustar-à-mão) e
   [docs/experimentos/](docs/experimentos/)
 - Validação contra a dissertação (R, 2023): [docs/fase0-validacao.md](docs/fase0-validacao.md)
 
@@ -65,7 +68,7 @@ python -m uv run glitch compare-r <analysis.json> paleta_r.csv  # validação co
 python -m uv run glitch samples                                 # imagens sintéticas de teste
 
 # experimentos em lote (saída em data/experiments/<nome>/)
-python -m uv run glitch experiment run ../docs/experimentos/02-um-por-vez.yaml [--dry-run] [--workers N] [--yes]
+python -m uv run glitch experiment run ../docs/experimentos/01-jpeg.yaml [--dry-run] [--workers N] [--yes]
 python -m uv run glitch experiment report ../data/experiments/<nome>    # refaz relatório e PARAMETROS.md
 python -m uv run glitch experiment regenerate ../data/experiments/<nome> <config> <imagem> --seed 0 [--max-side 2048]
 ```

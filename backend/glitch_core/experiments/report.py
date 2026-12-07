@@ -22,7 +22,7 @@ import plotly.graph_objects as go
 from plotly.offline import get_plotlyjs
 from plotly.subplots import make_subplots
 
-from glitch_core.metrics import CATALOG
+from glitch_core.metrics import ALL_BY_KEY, CATALOG, VISIBILITY
 
 # Paleta clara (skill dataviz): série única, divergente azul–cinza–vermelho, texto e grade.
 SERIES = "#257de0"
@@ -33,7 +33,9 @@ INK, MUTED, GRID = "#1f2329", "#5b6470", "#e6e8eb"
 CHANCE_VERTEX = 0.4454
 TOP_N = 6
 
-MLABEL = {m.key: m.label for m in CATALOG}
+MLABEL = {k: m.label for k, m in ALL_BY_KEY.items()}
+VIS_KEYS = [m.key for m in VISIBILITY]
+INVISIBLE, SUBTLE, NO_DIFF = 0.02, 0.10, 0.05  # frações da imagem com mudança perceptível
 
 
 def _layout(fig: go.Figure, height: int) -> go.Figure:
@@ -79,18 +81,32 @@ def _subset(df: pd.DataFrame, mode: str, key: str) -> pd.DataFrame:
     return runs
 
 
+def _eta(groups: pd.Series, y: pd.Series) -> float:
+    """Razão de correlação η (0 a 1): quanto da variação de y é explicada pelo grupo. Sem direção."""
+    y = y.astype(float)
+    total = ((y - y.mean()) ** 2).sum()
+    if groups.nunique() < 2 or total <= 0:
+        return np.nan
+    means = y.groupby(groups).transform("mean")
+    return float(np.sqrt(((means - y.mean()) ** 2).sum() / total))
+
+
 def sensitivity(df: pd.DataFrame, exp: dict, metrics: list[str]) -> pd.DataFrame:
-    """Spearman ρ (variável × métrica). Variáveis categóricas usam a ordem dos valores listados."""
+    """Força do efeito de cada variável sobre cada métrica.
+
+    Numéricas: Spearman ρ (−1 a 1, com direção). Categóricas (escolhas como filtro ou modo, cuja ordem
+    é arbitrária): razão de correlação η (0 a 1, sem direção).
+    """
     mode = exp["spec"]["modo"]
     rows = {}
     for v in exp["variaveis"]:
         col = f"v:{v['key']}"
         sub = _subset(df, mode, v["key"])
-        x = sub[col]
         if v["kind"] == "categorical":
-            order = {str(val): i for i, val in enumerate(v.get("values") or [])}
-            x = x.astype(str).map(order)
-        x = pd.to_numeric(x, errors="coerce")
+            g = sub[col].astype(str)
+            rows[v["key"]] = {m: _eta(g, sub[m]) for m in metrics}
+            continue
+        x = pd.to_numeric(sub[col], errors="coerce")
         rows[v["key"]] = {
             m: (x.corr(sub[m], method="spearman") if x.nunique() > 1 and sub[m].nunique() > 1 else np.nan)
             for m in metrics
@@ -128,20 +144,52 @@ def _curve(sub: pd.DataFrame, col: str, metric: str, kind: str, binned: bool, or
 # Figuras
 # ---------------------------------------------------------------------------
 
-def fig_heatmap(sens: pd.DataFrame) -> go.Figure:
+def _wrap(text: str, width: int = 60) -> str:
+    import textwrap
+
+    return "<br>".join(textwrap.wrap(html.escape(text), width))
+
+
+def visibility_table(df: pd.DataFrame, exp: dict) -> pd.DataFrame:
+    """Para cada parâmetro: a menor e a maior mudança visível média ao longo dos valores testados."""
+    mode, rows = exp["spec"]["modo"], []
+    for v in exp["variaveis"]:
+        sub = _subset(df, mode, v["key"])
+        g = _curve(sub, f"v:{v['key']}", "visible_change", v["kind"], mode == "aleatorio", v.get("values"))
+        lo, hi = float(g["mean"].min()), float(g["mean"].max())
+        if hi < INVISIBLE:
+            verdict = "invisível"
+        elif hi - lo < NO_DIFF:
+            verdict = "não faz diferença"  # a imagem muda, mas igual para qualquer valor
+        elif hi < SUBTLE:
+            verdict = "sutil"
+        else:
+            verdict = "visível"
+        lost = float(sub.groupby(f"v:{v['key']}")["perdida"].mean().max()) if "perdida" in sub else 0.0
+        rows.append({"parâmetro": v["key"], "descrição": v["title"], "mínimo": lo, "máximo": hi,
+                     "variação": hi - lo, "imagens perdidas (pior valor)": lost, "veredito": verdict})
+    return pd.DataFrame(rows)
+
+
+def fig_heatmap(sens: pd.DataFrame, categorical: bool = False) -> go.Figure:
     z = sens.values.astype(float)
-    text = [[("s/ var." if not math.isfinite(c) else f"{c:+.2f}") for c in row] for row in z]
+    sym = "η" if categorical else "ρ"
+    fmt = "{:.2f}" if categorical else "{:+.2f}"
+    text = [[("s/ var." if not math.isfinite(c) else fmt.format(c)) for c in row] for row in z]
+    expl = [[_wrap(ALL_BY_KEY[m].explain) for m in sens.columns] for _ in sens.index]
+    height = max(240, 160 + 34 * len(sens))
     fig = go.Figure(go.Heatmap(
-        z=z, x=[MLABEL[m] for m in sens.columns], y=list(sens.index), colorscale=DIV, zmin=-1, zmax=1,
-        text=text, texttemplate="%{text}", textfont=dict(size=10, color=INK), xgap=2, ygap=2,
-        colorbar=dict(title="ρ", thickness=12, tickvals=[-1, -0.5, 0, 0.5, 1]),
-        hovertemplate="<b>%{y}</b><br>%{x}<br>ρ = %{z:.2f}<extra></extra>",
+        z=z, x=[MLABEL[m] for m in sens.columns], y=list(sens.index),
+        colorscale=SEQ if categorical else DIV, zmin=0 if categorical else -1, zmax=1,
+        text=text, texttemplate="%{text}", textfont=dict(size=10, color=INK), xgap=2, ygap=2, customdata=expl,
+        colorbar=dict(title=sym, thickness=12, lenmode="pixels", len=min(200, height - 170),
+                      tickvals=[0, 0.5, 1] if categorical else [-1, 0, 1]),
+        hovertemplate=f"<b>%{{y}}</b> × <b>%{{x}}</b><br>{sym} = %{{z:.2f}}<br><br>%{{customdata}}<extra></extra>",
     ))
     fig.update_xaxes(tickangle=-35, showgrid=False)
     fig.update_yaxes(autorange="reversed", showgrid=False)
-    fig.update_layout(plot_bgcolor="#f7f7f8")  # células sem variação (NaN) ficam neutras
-    _layout(fig, 140 + 34 * len(sens))
-    fig.update_layout(margin=dict(l=180, r=20, t=20, b=150))
+    _layout(fig, height)
+    fig.update_layout(plot_bgcolor="#f7f7f8", margin=dict(l=180, r=20, t=20, b=150))  # NaN = neutro
     return fig
 
 
@@ -233,7 +281,9 @@ th,td{{padding:5px 9px;border-bottom:1px solid {GRID};text-align:right;white-spa
 td:first-child,th:first-child{{text-align:left}} td img{{height:44px;border-radius:3px;vertical-align:middle}}
 .sheet{{display:flex;flex-wrap:wrap;gap:10px}} figure.t{{margin:0;width:150px}} figure.t img{{width:150px;height:150px;object-fit:cover;border-radius:4px;display:block;background:#f2f3f5}}
 figure.t figcaption{{font-size:11px;color:{MUTED};line-height:1.3;margin-top:3px}} .noimg{{width:150px;height:150px;background:#f2f3f5;display:grid;place-items:center;color:{MUTED};font-size:11px}}
-nav a{{margin-right:14px;color:{SERIES}}} .row-label{{font-size:12px;color:{MUTED};margin:12px 0 4px}}
+nav a{{margin-right:14px;color:{SERIES}}}
+.warn{{padding:8px 12px;border-left:3px solid #c98a00;background:#fdf7e8;margin:6px 0 10px;font-size:13px}}
+.gloss td{{white-space:normal;text-align:left;vertical-align:top;max-width:380px}} .gloss td:last-child{{white-space:nowrap}} .row-label{{font-size:12px;color:{MUTED};margin:12px 0 4px}}
 """
 
 
@@ -243,14 +293,16 @@ def build_report(out_dir: Path) -> Path:
     spec = exp["spec"]
     mode = spec["modo"]
     variables = exp["variaveis"]
-    metrics = [m.key for m in CATALOG if m.key in df.columns]
+    metrics = [m.key for m in VISIBILITY + CATALOG if m.key in df.columns]
+    has_vis = "visible_change" in metrics
     runs = df[df.config_id != "original"]
     orig = df[df.config_id == "original"]
     n_seeds = runs.seed.nunique()
 
     sens = sensitivity(df, exp, metrics)
     noise = seed_noise(df, metrics) if n_seeds > 1 else None
-    absmax = sens.abs().max(axis=0).sort_values(ascending=False)
+    absmax = sens.drop(columns=[k for k in VIS_KEYS if k in sens]).abs().max(axis=0)
+    absmax = absmax.sort_values(ascending=False)  # só métricas de análise (sem as de visibilidade)
 
     parts: list[str] = []
     P = parts.append
@@ -271,7 +323,7 @@ def build_report(out_dir: Path) -> Path:
     P(f"<p class='muted'>Modo: {mode.replace('_', ' ')} · gerador {exp['generator_version']} · análise "
       f"{exp['analysis_version']} · criado em {exp['criado_em'][:16].replace('T', ' ')} UTC</p>")
     P("<nav><a href='PARAMETROS.md'>PARAMETROS.md</a><a href='resultados.csv'>resultados.csv</a>"
-      "<a href='configuracoes.json'>configuracoes.json</a></nav>")
+      "<a href='configuracoes.json'>configuracoes.json</a><a href='#glossario'>glossário das medidas</a></nav>")
 
     # 2. Originais
     P("<h2>1. Ponto de partida: as obras sem glitch</h2>")
@@ -288,22 +340,50 @@ def build_report(out_dir: Path) -> Path:
             tab[MLABEL[m]] = t[m].values
         P(_table(tab))
 
+    # Visibilidade
+    if has_vis:
+        P("<h2>2. Dá para ver? Visibilidade de cada parâmetro</h2>")
+        P(f"<p class='muted'>{html.escape(ALL_BY_KEY['visible_change'].explain)} Mínimo e máximo = média "
+          f"entre as obras, no valor do parâmetro que menos e que mais muda a imagem. "
+          f"<b>Invisível</b>: nunca passa de {INVISIBLE:.0%} da imagem; <b>sutil</b>: até {SUBTLE:.0%}; "
+          f"<b>não faz diferença</b>: a imagem muda, mas quase igual (variação abaixo de {NO_DIFF:.0%}) "
+          "para qualquer valor do parâmetro. "
+          "Parâmetros invisíveis ou sutis não devem ser interpretados nas seções seguintes. "
+          "<b>Imagens perdidas</b>: testes em que o decodificador desistiu e preencheu quase toda a imagem com "
+          "uma cor chapada (todo cinza, por exemplo). É erro real, mas não tem composição para analisar, e puxa as "
+          "médias de cor e entropia: acima de 20%, desconfie das curvas daquele parâmetro.</p>")
+        vt = visibility_table(df, exp)
+        vtf = vt.copy()
+        for c in ("mínimo", "máximo", "variação", "imagens perdidas (pior valor)"):
+            vtf[c] = [f"{x:.1%}" for x in vt[c]]
+        P(_table(vtf))
+
     # 3. Sensibilidade
-    P("<h2>2. Sensibilidade: o que cada parâmetro muda</h2>")
-    P("<p class='muted'>Correlação de Spearman (ρ) entre o valor do parâmetro e a métrica, usando todos os "
-      "testes. <b>Azul</b>: a métrica cai quando o parâmetro sobe; <b>vermelho</b>: sobe junto; cinza: "
-      "sem relação. |ρ| acima de 0,5 é um efeito forte; abaixo de 0,2, desprezível.</p>")
-    P(_div(fig_heatmap(sens)))
+    P("<h2>3. Sensibilidade: o que cada parâmetro muda</h2>")
+    cat_keys = [v["key"] for v in variables if v["kind"] == "categorical"]
+    num = sens.drop(index=cat_keys)
+    if len(num):
+        P("<p class='muted'><b>Parâmetros numéricos.</b> Correlação de Spearman (ρ) entre o valor do parâmetro "
+          "e a medida, usando todos os testes. <b>Vermelho</b>: a medida sobe quando o parâmetro sobe; "
+          "<b>azul</b>: desce; cinza: sem relação. |ρ| acima de 0,5 é um efeito forte; abaixo de 0,2, "
+          "desprezível. Passe o mouse sobre uma célula para ler o que a medida significa.</p>")
+        P(_div(fig_heatmap(num)))
+    if cat_keys:
+        P("<p class='muted'><b>Parâmetros de escolha</b> (filtro, modo, sim/não): aqui não existe \"subir\" "
+          "ou \"descer\", então a medida é a força do efeito, η, de 0 (a escolha não muda a medida) a 1 "
+          "(a escolha explica toda a variação). Acima de 0,5 = efeito forte. Para ver <i>como</i> cada opção "
+          "muda a medida, use os gráficos da seção 5.</p>")
+        P(_div(fig_heatmap(sens.loc[cat_keys], categorical=True)))
     P("<details><summary>Tabela</summary>" + _table(
         sens.reset_index(names="variável").rename(columns=MLABEL), lambda x: _f(x, 2)) + "</details>")
     if len(absmax):
-        top = [f"<b>{MLABEL[m]}</b> (|ρ| {absmax[m]:.2f}, por <code>{sens[m].abs().idxmax()}</code>)"
+        top = [f"<b>{MLABEL[m]}</b> ({absmax[m]:.2f}, por <code>{sens[m].abs().idxmax()}</code>)"
                for m in absmax.index[:5] if math.isfinite(absmax[m])]
         P("<p>Métricas mais afetadas: " + "; ".join(top) + ".</p>")
 
     # 4. Ruído de seed
     if noise is not None:
-        P("<h2>3. Ruído de seed</h2>")
+        P("<h2>4. Ruído de seed</h2>")
         P("<p class='muted'>Quanto a mesma configuração, na mesma obra, varia só por trocar a seed, em relação "
           "à variação total. Perto de 0: a seed quase não importa. Acima de 0,5: a métrica é dominada pelo "
           "acaso e as curvas abaixo devem ser lidas com cautela.</p>")
@@ -311,36 +391,43 @@ def build_report(out_dir: Path) -> Path:
         P(_table(nt.sort_values("ruído de seed", ascending=False), lambda x: _f(x, 2)))
 
     # 5. Por variável
-    P("<h2>4. Efeito de cada parâmetro</h2>")
+    P("<h2>5. Efeito de cada parâmetro</h2>")
     P("<p class='muted'>Para cada parâmetro, as métricas mais sensíveis a ele. Linha = média entre as obras "
       "(cada obra já com a média das seeds); faixa = da obra mais baixa à mais alta. Sempre confira a "
       "<b>amplitude</b>: uma curva íngreme com amplitude minúscula é um efeito desprezível."
       + (" No modo aleatório, os valores são agrupados em 8 faixas (os outros parâmetros variam juntos, "
          "por isso as curvas são mais achatadas)." if mode == "aleatorio" else "") + "</p>")
     for v in variables:
-        ranked = sens.loc[v["key"]].abs().sort_values(ascending=False)
-        chosen = [m for m in ranked.index if math.isfinite(ranked[m])][:TOP_N]
+        ranked = sens.loc[v["key"]].drop(VIS_KEYS, errors="ignore").abs().sort_values(ascending=False)
+        chosen = (["visible_change"] if has_vis else []) + [m for m in ranked.index if math.isfinite(ranked[m])][:TOP_N]
         chosen += [m for m in spec.get("destaque", []) if m in metrics and m not in chosen]
         if not chosen:
             continue
         P(f"<h3 id='v-{html.escape(v['key'])}'>{html.escape(v['key'])} <span class='muted'>· "
           f"{html.escape(v['title'])}</span></h3>")
+        if has_vis:
+            row = vt.set_index("parâmetro").loc[v["key"]]
+            if row["veredito"] != "visível":
+                why = (f"trocar o valor muda no máximo {row['variação']:.1%} da imagem"
+                       if row["veredito"] == "não faz diferença" else f"no máximo {row['máximo']:.1%} da imagem muda")
+                P(f"<div class='warn'>Atenção: <b>{row['veredito']}</b> ({why}). As curvas abaixo medem "
+                  "diferenças que o olho mal percebe.</div>")
         P(_div(fig_multiples(_subset(df, mode, v["key"]), v, chosen, mode == "aleatorio")))
 
         if mode == "um_por_vez" and len(orig):
-            first = sorted(df.imagem.unique())[0]
             sub = [c for c in configs if c.get("variavel") == v["key"]]
             sub.sort(key=lambda c: (str(c["valores"][v["key"]]) if v["kind"] == "categorical" else c["valores"][v["key"]]))
             seed0 = int(runs.seed.min())
-            P(f"<div class='row-label'>Folha de contato: {html.escape(first)}, seed {seed0}</div><div class='sheet'>"
-              + _thumb(_img_rel(exp, "original", first, 0), "original")
-              + "".join(_thumb(_img_rel(exp, c["config_id"], first, seed0),
-                               f"{html.escape(str(c['valores'][v['key']]))} · {c['config_id']}") for c in sub)
-              + "</div>")
+            for obra in sorted(df.imagem.unique())[:3]:
+                P(f"<div class='row-label'>{html.escape(obra)}, seed {seed0}</div><div class='sheet'>"
+                  + _thumb(_img_rel(exp, "original", obra, 0), "original")
+                  + "".join(_thumb(_img_rel(exp, c["config_id"], obra, seed0),
+                                   f"{html.escape(str(c['valores'][v['key']]))} · {c['config_id']}") for c in sub)
+                  + "</div>")
 
     # Grade de 2 variáveis
     if mode == "grade" and len(variables) == 2:
-        P("<h2>5. Interação entre os dois parâmetros</h2>")
+        P("<h2>6. Interação entre os dois parâmetros</h2>")
         P("<p class='muted'>Média de cada combinação (todas as obras e seeds). Mais escuro = valor maior.</p>")
         for m in absmax.index[:4]:
             P(_div(fig_grid2(df, variables[0], variables[1], m)))
@@ -367,6 +454,18 @@ def build_report(out_dir: Path) -> Path:
                     cap += f"<br>{html.escape(row.variavel)}={html.escape(str(row[k]))}"
                 cells.append(_thumb(_img_rel(exp, row.config_id, row.imagem, row.seed), cap))
             P(f"<div class='row-label'>{label}</div><div class='sheet'>" + "".join(cells) + "</div>")
+
+    # Glossário
+    P("<h2 id='glossario'>Glossário: o que cada medida significa</h2>")
+    P("<p class='muted'>A última coluna mostra a faixa das suas obras originais (sem glitch), como "
+      "referência.</p>")
+    gl = []
+    for k in metrics:
+        m = ALL_BY_KEY[k]
+        ref = f"{_f(orig[k].min())} a {_f(orig[k].max())}" if len(orig) and k not in VIS_KEYS else "—"
+        gl.append({"medida": f"<b>{html.escape(m.label)}</b>", "o que mede": html.escape(m.explain),
+                   "como ler": html.escape(m.read), "nas obras originais": ref})
+    P("<div class='gloss'>" + _table(pd.DataFrame(gl)) + "</div>")
 
     doc = (f"<!DOCTYPE html><html lang='pt-BR'><head><meta charset='utf-8'><meta name='viewport' "
            f"content='width=device-width,initial-scale=1'><title>{html.escape(spec['nome'])}: relatório</title>"

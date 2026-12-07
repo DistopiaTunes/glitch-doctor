@@ -5,7 +5,7 @@ import { PREVIEW_UNSUPPORTED } from '../lib/preview'
 /*
  * Preview em tempo real (WebGL2). Segue o mesmo JSON de parâmetros da versão canônica, mas é
  * APROXIMADO: o gerador aleatório é outro (hash no shader) e as faixas têm altura fixa.
- * pixel_sort e databend só existem na versão canônica (Python).
+ * pixel_sort e as operações de erro real (databend, png_bend, raw_misread) só existem na versão canônica (Python).
  * Convenção: px = (coluna, linha), linha 0 no topo, como no NumPy.
  */
 

@@ -38,7 +38,9 @@ function Multiple({ rows, metric, field }: { rows: Record<string, number>[]; met
   const ref = Math.max(Math.abs(Math.max(...ys)), Math.abs(Math.min(...ys)), 1e-12)
   return (
     <div className="multiple">
-      <div className="title">{metric.label}</div>
+      <div className="title" title={[metric.explain, metric.read].filter(Boolean).join('\n\n')}>
+        {metric.label}
+      </div>
       <div className="sub">
         amplitude {fmt(range, 4)} ({fmt((range / ref) * 100, 1)}%){metric.description ? ` · ${metric.description}` : ''}
       </div>
