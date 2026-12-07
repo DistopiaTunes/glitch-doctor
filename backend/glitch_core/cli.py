@@ -11,9 +11,8 @@ from typing import Annotated, Optional
 import typer
 from PIL import Image
 
-from glitch_core.analysis.chromatic import analyze_file
 from glitch_core.compare import compare_palettes, palette_arrays, read_palette_csv
-from glitch_core.io import find_images
+from glitch_core.io import find_images, sha256_file
 from glitch_core.schemas import ChromaticAnalysis, ChromaticParams
 
 app = typer.Typer(help="Glitch Doctor: análise e geração de glitch art.", no_args_is_help=True)
@@ -48,7 +47,12 @@ def analyze(
     exclude_upper: Annotated[Optional[str], typer.Option(help="ex.: 1,1,1")] = None,
     plots: Annotated[bool, typer.Option(help="Gera paleta PNG e cubo RGB (PNG + HTML)")] = True,
 ) -> None:
-    """Análise cromática (K-means RGB/CIELAB + vértices do cubo RGB) de cada imagem."""
+    """Análise completa (cromática, espacial, estrutural, estatística) de cada imagem."""
+    import numpy as np
+
+    from glitch_core.analysis.full import analyze_image_file
+    from glitch_core.metrics import extract
+
     params = ChromaticParams(
         k=k, sample_size=sample_size, seed=seed, n_init=n_init,
         exclude_lower=_rgb_triplet(exclude_lower), exclude_upper=_rgb_triplet(exclude_upper),
@@ -61,26 +65,23 @@ def analyze(
     out.mkdir(parents=True, exist_ok=True)
     summary = []
     for img_path in images:
-        analysis, pixels = analyze_file(img_path, params)
-        folder = out / f"{img_path.stem}-{analysis.image.sha256[:8]}"
-        folder.mkdir(exist_ok=True)
-        (folder / "analysis.json").write_text(analysis.model_dump_json(indent=2), encoding="utf-8")
+        sha = sha256_file(img_path)
+        folder = out / f"{img_path.stem}-{sha[:8]}"
+        full = analyze_image_file(img_path, params, artifacts_dir=folder)
+        analysis = full.chromatic
+        (folder / "analysis.json").write_text(full.model_dump_json(indent=2), encoding="utf-8")
         if plots:
             from glitch_core import plots as P
 
+            pixels = np.array(json.loads((folder / "pixels.json").read_text())) / 255.0
             P.palette_strip(analysis, folder / "palette.png")
             P.rgb_cube_png(analysis, pixels, folder / "rgb_cube.png")
             P.rgb_cube_html(analysis, pixels, folder / "rgb_cube.html")
         pv = analysis.pixel_vertex
         summary.append({
             "image": str(img_path),
-            "sha256": analysis.image.sha256,
-            "vertex_index_pixels": round(pv.proximity_index, 4),
-            "vertex_near_fraction": round(pv.near_fraction, 4),
-            "vertex_index_centroids_rgb": round(analysis.palette_rgb.vertex_proximity, 4),
-            "vertex_index_centroids_lab": round(analysis.palette_lab.vertex_proximity, 4),
-            "colorfulness": round(analysis.global_stats.colorfulness, 2),
-            "mean_saturation": round(analysis.global_stats.mean_saturation, 4),
+            "sha256": sha,
+            **{k_: round(v, 4) for k_, v in extract(full.model_dump()).items()},
             "palette_rgb": " ".join(c.hex for c in analysis.palette_rgb.clusters),
             "result_dir": str(folder),
         })
@@ -104,7 +105,8 @@ def compare_r(
     tolerance: Annotated[float, typer.Option(help="ΔE2000 médio máximo aceito")] = 5.0,
 ) -> None:
     """Compara uma paleta do R (2023) com a paleta Python da mesma imagem."""
-    analysis = ChromaticAnalysis.model_validate_json(analysis_json.read_text(encoding="utf-8"))
+    raw = json.loads(analysis_json.read_text(encoding="utf-8"))
+    analysis = ChromaticAnalysis.model_validate(raw.get("chromatic", raw))  # aceita v1 e v2
     pal = analysis.palette_rgb if space == "rgb" else analysis.palette_lab
     ref_rgb, ref_pct = read_palette_csv(r_csv)
     cand_rgb, cand_pct = palette_arrays(pal)

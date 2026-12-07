@@ -7,5 +7,5 @@ __version__ = "0.1.0"
 
 # Mude esta versão sempre que um algoritmo de análise mudar de comportamento.
 # Resultados antigos não são sobrescritos (ESCOPO.md, seção 7).
-ANALYSIS_VERSION = "0.1.0"
-SCHEMA_VERSION = "1"
+ANALYSIS_VERSION = "0.2.0"
+SCHEMA_VERSION = "2"

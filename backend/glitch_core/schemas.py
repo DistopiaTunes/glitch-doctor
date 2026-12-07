@@ -81,3 +81,57 @@ class ChromaticAnalysis(BaseModel):
     palette_lab: Palette
     pixel_vertex: VertexStats
     global_stats: GlobalColorStats
+
+
+# ---------------------------------------------------------------------------
+# Análise completa (fase 1): seções 4.2–4.4 do ESCOPO
+# ---------------------------------------------------------------------------
+
+class SpatialFeatures(BaseModel):
+    grid: int
+    occupancy: list[list[list[float]]] = Field(
+        description="[cluster][linha][coluna]: fração da célula coberta pelo cluster (paleta RGB)"
+    )
+    cluster_spread: list[float] = Field(description="Por cluster: 1 = espalhado por toda a imagem, 0 = concentrado")
+    horizontal_coherence: float = Field(description="P(vizinho à direita tem o mesmo cluster)")
+    vertical_coherence: float = Field(description="P(vizinho abaixo tem o mesmo cluster)")
+    coherence_anisotropy: float = Field(description="+1 = continuidade horizontal, -1 = vertical")
+    band_orientation: float = Field(description="+1 = faixas horizontais, -1 = verticais (variância linhas × colunas)")
+    components_per_10k: float = Field(description="Componentes conexos de cor por 10 mil pixels")
+    fragmented_fraction: float = Field(description="Fração dos pixels em fragmentos < 0,1% da imagem")
+    work_size: tuple[int, int] = Field(description="(largura, altura) da resolução de trabalho")
+
+
+class StructuralFeatures(BaseModel):
+    edge_orientation_hist: list[float] = Field(description="Energia de bordas por direção, 12 faixas de 15° (0° = horizontal)")
+    edge_orientation_index: float = Field(description="+1 = bordas horizontais, -1 = verticais")
+    edge_density: float = Field(description="Fração de pixels de borda (Canny)")
+    blockiness_8: float = Field(description="Grade de blocos 8×8: 1 = ausente, >1 = presente")
+    blockiness_16: float = Field(description="Grade de blocos 16×16: 1 = ausente, >1 = presente")
+    repetition_strength: float = Field(description="Autossimilaridade por translação: pico secundário da autocorrelação 2D (0–1)")
+    repetition_lag: tuple[int, int] = Field(description="(dx, dy) do pico de repetição, em pixels de trabalho")
+    channel_shift_r: tuple[float, float] = Field(description="(dx, dy) do canal R em relação ao G, px nativos")
+    channel_shift_b: tuple[float, float] = Field(description="(dx, dy) do canal B em relação ao G, px nativos")
+    channel_misalignment: float = Field(description="Maior deslocamento entre canais (px), aberração cromática")
+
+
+class StatisticalFeatures(BaseModel):
+    luminance_entropy: float = Field(description="Entropia de Shannon da luminância, 0–1")
+    channel_entropy: list[float] = Field(description="Entropia por canal R, G, B, 0–1")
+    palette_entropy: float = Field(description="Entropia da distribuição entre clusters, 0–1 (1 = equilibrada)")
+    local_entropy_mean: float = Field(description="Entropia local média (disco r=4), 0–1")
+    local_entropy_std: float
+    spectral_bands: dict[str, float] = Field(description="Fração da potência em baixa/média/alta frequência")
+    spectral_angle_hist: list[float] = Field(description="Potência espectral por ângulo, 12 faixas de 15°")
+    spectral_orientation_index: float = Field(description="+1 = estruturas horizontais, -1 = verticais (FFT)")
+    periodicity_peak: float = Field(description="log10 do pico espectral / mediana: periodicidade")
+
+
+class FullAnalysis(BaseModel):
+    schema_version: str
+    analysis_version: str
+    chromatic: ChromaticAnalysis
+    spatial: SpatialFeatures
+    structural: StructuralFeatures
+    statistical: StatisticalFeatures
+    artifacts: list[str] = Field(default_factory=list, description="Arquivos auxiliares gerados (PNG/JSON)")
