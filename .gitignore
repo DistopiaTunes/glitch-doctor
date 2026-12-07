@@ -1,0 +1,30 @@
+# Dados (imagens, resultados, bancos, cache de modelos): nunca versionados
+data/
+!data/.gitkeep
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Node (fase 1)
+node_modules/
+dist/
+
+# Ambiente / segredos
+.env
+.env.*
+
+# Referências pesadas: o PDF da dissertação fica fora do git por padrão.
+# Remova esta linha se quiser versioná-lo.
+*.pdf
+
+# Sistema
+.DS_Store
+Thumbs.db
+.vscode/
+.claude/settings.local.json
+_tmp/
