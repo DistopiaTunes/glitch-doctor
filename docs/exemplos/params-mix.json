@@ -1,0 +1,10 @@
+{
+  "seed": 1,
+  "max_side": 1024,
+  "operations": [
+    {"op": "scanlines", "orientation": "horizontal", "density": 0.3, "max_shift": 0.2, "max_height": 12},
+    {"op": "block_shift", "block_size": 16, "amount": 0.15, "max_offset": 0.25, "color_fraction": 0.3, "max_run": 4},
+    {"op": "channel_shift", "r_dx": 8, "r_dy": 0, "g_dx": 0, "g_dy": 0, "b_dx": -8, "b_dy": 0},
+    {"op": "quantize", "palette": "rgb_vertices", "colors": [], "mix": 0.6}
+  ]
+}

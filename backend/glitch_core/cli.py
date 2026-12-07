@@ -130,6 +130,32 @@ def compare_r(
 
 
 @app.command()
+def generate(
+    image: Annotated[Path, typer.Argument(help="Imagem de origem")],
+    params_json: Annotated[Path, typer.Argument(help="JSON de parâmetros (GeneratorParams)")],
+    out: Annotated[Path, typer.Option(help="Arquivo PNG de saída")] = Path("../data/generated/out.png"),
+    seed: Annotated[Optional[int], typer.Option(help="Sobrescreve a seed do JSON")] = None,
+) -> None:
+    """Gera uma imagem com o gerador canônico e salva os parâmetros ao lado (.json)."""
+    from glitch_core.generator import generate_from_file
+    from glitch_core.generator.schemas import GeneratorParams
+    from glitch_core.samples import to_uint8
+
+    params = GeneratorParams.model_validate_json(params_json.read_text(encoding="utf-8"))
+    if seed is not None:
+        params = params.model_copy(update={"seed": seed})
+    img, info = generate_from_file(image, params)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(to_uint8(img)).save(out)
+    record = {"source": str(image), "source_sha256": sha256_file(image),
+              "params": params.model_dump(), "info": info.model_dump()}
+    out.with_suffix(".json").write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+    typer.echo(f"{out} ({info.width}x{info.height}, {info.process_category})")
+    for n in info.notes:
+        typer.echo(f"  nota: {n}")
+
+
+@app.command()
 def samples(
     out: Annotated[Path, typer.Option(help="Pasta de saída")] = Path("../data/samples"),
     n: int = 3,
