@@ -226,9 +226,9 @@ Description  id, image_id, model_name, prompt_version, output_json  (hipótese)
 - [x] Repositório, `uv`, estrutura de pastas
 - [x] Pacote `glitch_core` com K-means k=8 (RGB e CIELAB) + índice de vértices RGB
 - [x] CLI `glitch analyze` / `compare-r` / `samples`; testes; notebook de exploração
-- [ ] **Validação**: reproduzir as paletas da dissertação (as mesmas imagens de referência) e
-  comparar com os resultados do R/`colordistance` → protocolo em
-  [docs/fase0-validacao.md](docs/fase0-validacao.md)
+- [x] **Validação com o material do PDF**: pipeline equivalente ao R (Menkman ΔE 1.1);
+  resultados em [docs/fase0-validacao.md](docs/fase0-validacao.md)
+- [ ] Validação final com os arquivos originais de 2022, se existirem
 - O Docker Compose passou para a fase 1: na fase 0 ainda não há serviços para orquestrar
 - **Pronto quando**: a análise cromática de uma pasta de imagens gera JSON e o gráfico do cubo
   RGB, e os resultados batem com os de 2023 dentro de uma tolerância documentada

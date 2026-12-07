@@ -23,6 +23,7 @@ dev = [
     "pytest>=8.3",
     "jupyterlab>=4.3",
     "ipykernel>=6.29",
+    "pymupdf>=2.2",
 ]
 
 [build-system]
