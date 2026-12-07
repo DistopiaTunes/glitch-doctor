@@ -1,7 +1,7 @@
 # Glitch Doctor
 
 Investigação computacional da linguagem visual do glitch: análise + gerador.
-Escopo, stack e fases: **[ESCOPO.md](ESCOPO.md)**.
+**Comece pelo [MANUAL.md](MANUAL.md)** (o que é e como usar). Escopo, stack e fases: [ESCOPO.md](ESCOPO.md).
 
 ## Estado atual: Fase 1 (MVP)
 
