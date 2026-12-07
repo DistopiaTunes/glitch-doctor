@@ -18,6 +18,10 @@ Investigação computacional da linguagem visual do glitch: análise + gerador.
   - Ficha da imagem com cubo RGB 3D
   - Gerador com preview WebGL
   - Varredura de parâmetros com gráficos por métrica
+- **Experimentos automáticos em lote** (`glitch experiment`): especificação YAML → acervo com
+  imagens, `PARAMETROS.md`, `resultados.csv` e `relatorio.html`. Paralelo, prioridade baixa,
+  retomável. Ver [MANUAL.md](MANUAL.md#6-experimentos-automáticos-sem-ajustar-à-mão) e
+  [docs/experimentos/](docs/experimentos/)
 - Validação contra a dissertação (R, 2023): [docs/fase0-validacao.md](docs/fase0-validacao.md)
 
 ## Rodar com Docker (mais simples)
@@ -59,6 +63,11 @@ python -m uv run glitch analyze ../data/referencia            # análise complet
 python -m uv run glitch generate img.png ../docs/exemplos/params-mix.json --out ../data/generated/x.png
 python -m uv run glitch compare-r <analysis.json> paleta_r.csv  # validação contra o R
 python -m uv run glitch samples                                 # imagens sintéticas de teste
+
+# experimentos em lote (saída em data/experiments/<nome>/)
+python -m uv run glitch experiment run ../docs/experimentos/02-um-por-vez.yaml [--dry-run] [--workers N] [--yes]
+python -m uv run glitch experiment report ../data/experiments/<nome>    # refaz relatório e PARAMETROS.md
+python -m uv run glitch experiment regenerate ../data/experiments/<nome> <config> <imagem> --seed 0 [--max-side 2048]
 ```
 
 ## Variáveis de ambiente
@@ -81,6 +90,6 @@ backend/glitch_api/    API FastAPI, jobs, armazenamento
 backend/tests/         testes (núcleo + API)
 frontend/              React + Vite + TypeScript (Three.js, Observable Plot, WebGL2)
 notebooks/             exploração; importa glitch_core
-docs/                  protocolos, notas e exemplos de parâmetros
+docs/                  protocolos, notas, exemplos de parâmetros e de experimentos
 data/                  imagens, banco e resultados (fora do git)
 ```

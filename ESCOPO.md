@@ -185,6 +185,11 @@ Cada imagem gera um vetor de features versionado (`analysis_version`) e salvo no
 O usuário fixa todos os parâmetros menos um (ex.: fragmentação de 0 a 100 em 20 passos), gera
 o lote e recebe os gráficos de parâmetro × métrica (ex.: fragmentação × entropia). Responde à Q4.
 
+**Em lote, fora da interface** (`glitch experiment`): uma especificação YAML descreve o
+pipeline, as variáveis e o desenho (um por vez, grade ou aleatório). Cada experimento vira um
+acervo próprio em `data/experiments/<nome>/` (imagens, `PARAMETROS.md`, `resultados.csv`,
+`relatorio.html`) e **não** entra no banco da aplicação web.
+
 ---
 
 ## 6. Modelo de dados (mínimo)

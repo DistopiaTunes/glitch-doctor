@@ -111,7 +111,70 @@ cada cor aparece e as medidas explicadas na seção 4.
 
 ---
 
-## 6. Três regras de ouro
+## 6. Experimentos automáticos (sem ajustar à mão)
+
+Em vez de mexer nos controles um a um, você descreve o teste num arquivo `.yaml` e o
+computador roda todas as combinações sozinho. Cada experimento vira um **acervo próprio**
+em `data/experiments/<nome>/`, separado das coleções da interface web:
+
+| Arquivo | O que é |
+|---------|---------|
+| `PARAMETROS.md` | Documento do teste: pergunta, pipeline, valores testados, lista de configurações |
+| `relatorio.html` | Relatório com gráficos: abra no navegador (funciona sem internet) |
+| `resultados.csv` | Uma linha por imagem gerada, com todas as medidas (Excel, R) |
+| `imagens/` | As imagens geradas, uma pasta por configuração; `imagens/original/` = suas obras |
+
+**Como rodar** (no terminal, dentro de `backend/`):
+
+```bash
+python -m uv run glitch experiment run ../docs/experimentos/02-um-por-vez.yaml --dry-run   # só mostra o plano e o tempo
+python -m uv run glitch experiment run ../docs/experimentos/02-um-por-vez.yaml             # roda
+```
+
+- Usa vários núcleos em **prioridade baixa**: dá para continuar usando o PC.
+- **Ctrl+C** interrompe; rodar o mesmo comando de novo **continua de onde parou**.
+- Para refazer uma imagem em alta resolução (ex.: para impressão):
+  `glitch experiment regenerate ../data/experiments/<nome> c0004 obra.jpeg --seed 0 --max-side 2048`
+
+**Três modelos prontos** em `docs/experimentos/`, para copiar e editar (tempos medidos nas 13
+pinturas a 512 px):
+
+| Arquivo | Desenho | Quando usar | Tempo |
+|---------|---------|-------------|-------|
+| `01-triagem.yaml` | **aleatório**: sorteia combinações de todos os parâmetros | Primeiro passo: descobrir quais parâmetros importam | ~13 min |
+| `02-um-por-vez.yaml` | **um por vez**: cada parâmetro muda sozinho | Ver o efeito isolado de cada parâmetro (o mais fácil de ler) | ~1,5 min |
+| `03-grade.yaml` | **grade**: todas as combinações de 2 parâmetros | Ver se dois parâmetros interagem | ~1,5 min |
+
+**Os campos do arquivo:**
+
+```yaml
+nome: meu-teste              # nome da pasta do acervo (sem espaços)
+pergunta: "..."              # opcional; aparece no relatório e no PARAMETROS.md
+imagens: data/referencia/compositions
+max_side: 512                # resolução dos testes
+seeds: 3                     # repetições com acaso diferente (mostra o que é efeito e o que é sorte)
+base: [quantize, block_shift]          # pipeline de partida (valores padrão, ou {op: ..., campo: valor})
+modo: um_por_vez                       # um_por_vez | grade | aleatorio
+variar:
+  block_shift.amount: {de: 0, ate: 1, passos: 6}   # intervalo
+  block_shift.block_size: [8, 16, 32, 64]          # lista de valores
+destaque: [luminance_entropy]          # medidas que sempre aparecem no relatório
+```
+
+**Como ler o relatório:**
+1. **Sensibilidade** (mapa de cores): vermelho = a medida sobe com o parâmetro; azul = desce;
+   cinza = não muda. É o resumo do experimento.
+2. **Ruído de seed**: medidas acima de 0,5 variam mais por acaso do que pelo parâmetro.
+3. **Efeito de cada parâmetro**: curvas com a faixa entre a obra mais baixa e a mais alta.
+   Confira sempre a **amplitude**.
+4. **Folhas de contato e extremos**: as imagens, para confrontar número e olhar.
+
+Mudou o `.yaml`? Mude também o `nome`: o sistema se recusa a misturar resultados de testes
+diferentes na mesma pasta.
+
+---
+
+## 7. Três regras de ouro
 
 1. **Sempre informe a procedência** (categoria, autoria, licença), mesmo que seja "desconhecido".
 2. **Não misture sintético com histórico.** A categoria existe para separar os dois nas análises.
@@ -119,7 +182,7 @@ cada cor aparece e as medidas explicadas na seção 4.
 
 ---
 
-## 7. O que ainda não faz (próximas fases)
+## 8. O que ainda não faz (próximas fases)
 
 | Fase | O que vem |
 |------|-----------|

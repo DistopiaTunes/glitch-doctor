@@ -170,5 +170,125 @@ def samples(
     typer.echo(f"{n + 1} imagens em {out}")
 
 
+experiment_app = typer.Typer(help="Experimentos automáticos em lote (especificação YAML → acervo + relatório).",
+                              no_args_is_help=True)
+app.add_typer(experiment_app, name="experiment")
+
+
+def _default_workers() -> int:
+    import os
+
+    return max(1, min(8, (os.cpu_count() or 2) - 2))
+
+
+def _hms(s: float) -> str:
+    s = int(round(s))
+    return f"{s // 3600}h{s % 3600 // 60:02d}m" if s >= 3600 else f"{s // 60}m{s % 60:02d}s"
+
+
+@experiment_app.command("run")
+def experiment_run(
+    spec_yaml: Annotated[Path, typer.Argument(help="Arquivo .yaml do experimento")],
+    workers: Annotated[Optional[int], typer.Option(help="Processos em paralelo (padrão: núcleos − 2, até 8)")] = None,
+    out_root: Annotated[Optional[Path], typer.Option(help="Pasta-mãe dos acervos (padrão: data/experiments)")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Só mostra o plano")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Não pede confirmação")] = False,
+) -> None:
+    """Roda um experimento. Interrompido (Ctrl+C), continua de onde parou ao rodar de novo."""
+    import shutil
+
+    from glitch_core.experiments.doc import write_parametros
+    from glitch_core.experiments.report import build_report
+    from glitch_core.experiments.runner import done_run_ids, make_plan, run
+    from glitch_core.experiments.spec import load_spec
+
+    spec = load_spec(spec_yaml)
+    plan = make_plan(spec, out_root)
+    workers = workers or _default_workers()
+    done = done_run_ids(plan.out_dir / "resultados.csv")
+    pending = sum(t["run_id"] not in done for t in plan.tasks)
+
+    typer.echo(f"Experimento '{spec.nome}' → {plan.out_dir}")
+    typer.echo(f"  {len(plan.images)} imagens × {len(plan.configs)} configurações × {len(spec.seed_list)} seeds"
+               f" (+ originais) = {plan.n_runs} testes")
+    typer.echo(f"  variáveis: {', '.join(v.key for v in plan.variables)}")
+    if done:
+        typer.echo(f"  já feitos: {plan.n_runs - pending}; faltam {pending}")
+    typer.echo(f"  {workers} processos em prioridade baixa · tempo estimado ~{_hms(plan.estimate_seconds(workers, pending))}"
+               f" · disco ~{plan.estimate_mb():.0f} MB")
+    if dry_run:
+        return
+    if pending and not yes and not typer.confirm("Rodar agora?", default=True):
+        raise typer.Exit(1)
+
+    def progress(i: int, n: int, elapsed: float) -> None:
+        if i % 5 and i != n:
+            return
+        eta = elapsed / i * (n - i)
+        typer.echo(f"\r  {i}/{n} ({i / n:.0%}) · {_hms(elapsed)} decorridos · faltam ~{_hms(eta)}   ", nl=(i == n))
+
+    try:
+        res = run(plan, workers, progress)
+    except KeyboardInterrupt:
+        typer.echo("\nInterrompido. Rode o mesmo comando para continuar de onde parou.")
+        raise typer.Exit(130)
+    except RuntimeError as e:
+        typer.echo(f"Erro: {e}", err=True)
+        raise typer.Exit(2)
+
+    dest = plan.out_dir / "experimento.yaml"
+    if spec_yaml.resolve() != dest.resolve():
+        shutil.copyfile(spec_yaml, dest)
+    write_parametros(plan.out_dir)
+    report = build_report(plan.out_dir)
+    typer.echo(f"Pronto: {res['executados']} testes em {_hms(res['segundos'])}.")
+    typer.echo(f"  relatório: {report}")
+    typer.echo(f"  parâmetros: {plan.out_dir / 'PARAMETROS.md'}")
+
+
+@experiment_app.command("report")
+def experiment_report(
+    out_dir: Annotated[Path, typer.Argument(help="Pasta do acervo (data/experiments/<nome>)")],
+) -> None:
+    """Refaz PARAMETROS.md e relatorio.html a partir dos resultados (também de um experimento parcial)."""
+    from glitch_core.experiments.doc import write_parametros
+    from glitch_core.experiments.report import build_report
+
+    write_parametros(out_dir)
+    typer.echo(build_report(out_dir))
+
+
+@experiment_app.command("regenerate")
+def experiment_regenerate(
+    out_dir: Annotated[Path, typer.Argument(help="Pasta do acervo")],
+    config_id: Annotated[str, typer.Argument(help="Ex.: c0042 ou base")],
+    imagem: Annotated[str, typer.Argument(help="Nome do arquivo de origem, ex.: pintura.jpg")],
+    seed: int = 0,
+    max_side: Annotated[Optional[int], typer.Option(help="Outra resolução (deixa de ser idêntica ao teste)")] = None,
+    out: Annotated[Optional[Path], typer.Option(help="Arquivo de saída (PNG)")] = None,
+) -> None:
+    """Refaz uma imagem de um experimento, em PNG (por exemplo, em resolução maior para impressão)."""
+    from glitch_core.generator import generate_from_file
+    from glitch_core.generator.schemas import GeneratorParams
+    from glitch_core.samples import to_uint8
+
+    exp = json.loads((out_dir / "experimento.json").read_text(encoding="utf-8"))
+    configs = {c["config_id"]: c for c in json.loads((out_dir / "configuracoes.json").read_text(encoding="utf-8"))}
+    if config_id not in configs:
+        raise typer.BadParameter(f"configuração {config_id!r} não existe neste experimento")
+    src = next((Path(i["caminho"]) for i in exp["imagens"] if i["arquivo"] == imagem), None)
+    if src is None or not src.exists():
+        raise typer.BadParameter(f"imagem {imagem!r} não encontrada")
+    if sha256_file(src) != next(i["sha256"] for i in exp["imagens"] if i["arquivo"] == imagem):
+        typer.echo("Aviso: a imagem de origem mudou desde o experimento; o resultado será diferente.", err=True)
+    side = max_side or exp["spec"]["max_side"]
+    params = GeneratorParams.model_validate({"seed": seed, "max_side": side, "operations": configs[config_id]["operations"]})
+    img, _ = generate_from_file(src, params)
+    out = out or out_dir / "regeneradas" / f"{config_id}_{Path(imagem).stem}_s{seed}_{side}px.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(to_uint8(img)).save(out)
+    typer.echo(out)
+
+
 if __name__ == "__main__":
     app()

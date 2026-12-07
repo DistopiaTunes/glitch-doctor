@@ -1,0 +1,23 @@
+# Triagem: sorteia combinações de TODOS os parâmetros de um pipeline e mostra quais
+# parâmetros mexem em quais métricas. Bom primeiro passo antes de experimentos focados.
+#
+#   cd backend
+#   python -m uv run glitch experiment run ../docs/experimentos/01-triagem.yaml --dry-run
+#
+nome: triagem-01
+descricao: Triagem ampla de um pipeline faixas → blocos → canais → ruído sobre as pinturas.
+pergunta: Quais parâmetros mais alteram a organização visual das pinturas?
+imagens: data/referencia/compositions
+max_side: 512
+seeds: 2
+base:
+  - scanlines
+  - block_shift
+  - channel_shift
+  - noise
+modo: aleatorio
+variar: todos          # todo parâmetro numérico, dentro dos limites do gerador
+amostras: 300
+semente_sorteio: 0
+salvar_imagens: jpeg
+destaque: [vertex_index]
