@@ -1,0 +1,42 @@
+# Uso: docker compose up --build   →   http://localhost:8000
+# Dados (banco SQLite + imagens + análises) ficam no volume glitch-data.
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    image: glitch-doctor:latest
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      GLITCH_REDIS_URL: redis://redis:6379
+    volumes:
+      - glitch-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker:
+    image: glitch-doctor:latest
+    restart: unless-stopped
+    command: ["arq", "glitch_api.worker.WorkerSettings"]
+    environment:
+      GLITCH_REDIS_URL: redis://redis:6379
+    volumes:
+      - glitch-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+
+volumes:
+  glitch-data:

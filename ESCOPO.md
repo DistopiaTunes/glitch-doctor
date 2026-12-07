@@ -65,11 +65,11 @@ que já funciona.
 │  • Visualizações: cubo RGB/CIELAB 3D (Three.js),          │
 │    mapa da coleção (deck.gl), gráficos (Observable Plot)  │
 └──────────────┬────────────────────────────────────────────┘
-               │ HTTP/JSON + WebSocket (progresso de jobs)
+               │ HTTP/JSON (progresso de jobs por polling)
 ┌──────────────▼────────────────────────────────────────────┐
 │  API — FastAPI (Python 3.12)                              │
 │  • Coleções, imagens, metadados, proveniência             │
-│  • Enfileira jobs pesados                                 │
+│  • Enfileira jobs pesados (progresso por polling)         │
 └──────┬──────────────────────────────┬─────────────────────┘
        │                              │
 ┌──────▼───────┐            ┌─────────▼──────────────────────┐
@@ -234,12 +234,16 @@ Description  id, image_id, model_name, prompt_version, output_json  (hipótese)
   RGB, e os resultados batem com os de 2023 dentro de uma tolerância documentada
 
 ### Fase 1: MVP (Análise + Gerador procedural)
-- API FastAPI: upload de coleção, metadados/proveniência, jobs com progresso
-- Features completas das seções 4.1–4.4
-- Gerador canônico (operações da 5.2, exceto difusão) + preview GLSL no navegador
-- Frontend: galeria, ficha da imagem (paleta, cubo RGB 3D, mapas espaciais, FFT), gerador
+- [x] API FastAPI: upload de coleção, metadados/proveniência, jobs com progresso
+- [x] Features completas das seções 4.1–4.4 (`analysis_version` 0.2.0)
+- [x] Gerador canônico (operações da 5.2, exceto difusão) + preview GLSL no navegador
+- [x] Frontend: galeria, ficha da imagem (paleta, cubo RGB 3D, mapas espaciais, FFT), gerador
   interativo com "copiar parâmetros", varredura de 1 parâmetro
-- Fila Redis/arq e worker separado; Docker Compose (API + worker + Redis)
+- [x] Fila Redis/arq e worker separado; Docker Compose (API + worker + Redis)
+- [ ] Teste de uso real com ~50 imagens do corpus (critério abaixo)
+- Decisões de implementação: o progresso dos jobs é consultado por *polling* (`GET /api/jobs/{id}`),
+  mais simples que WebSocket e suficiente para o caso; sem Redis, os jobs rodam numa thread
+  local (`GLITCH_JOB_MODE=thread`), então o Docker é opcional no desenvolvimento
 - **Pronto quando**: o fluxo "subir 50 imagens → ver as fichas → gerar variações → comparar as
   métricas" funciona inteiro pelo navegador
 
